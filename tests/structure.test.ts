@@ -40,6 +40,26 @@ describe('explicit HTML structure and BEM names', () => {
     const plan = createStructurePlan(data, { blockClass: 'card' });
     expect(plan.excludedIds).toEqual(['child']); expect(plan.nodes[1]?.placeholder).toBeTruthy(); expect(plan.blocked).toBe(false);
   });
+  it('distinguishes hidden, masks, unsupported types and unrecorded properties', () => {
+    const vector = minimalTree(); vector.nodes.child!.inspector!.type = 'VECTOR';
+    const v = createStructurePlan(vector, { blockClass: 'card' }).diagnostics.find(d => d.code === 'SOURCE_EXCLUDED')!;
+    expect(v).toMatchObject({ nodeId: 'child', sourceName: 'child', sourceType: 'VECTOR', omission: { reason: 'unsupported-type' } });
+    vector.nodes.child!.branch = { status: 'unsupported', reason: 'mask', omittedChildren: 0 }; vector.completeness = 'partial';
+    vector.diagnostics = [{ code: 'NODE_UNSUPPORTED', severity: 'warning', nodeId: 'child', revision: 2, message: 'Mask' }];
+    expect(createStructurePlan(vector, { blockClass: 'card' }).nodes[1]?.omission).toEqual({ reason: 'unsupported-branch', detail: 'mask' });
+    delete vector.nodes.child!.inspector;
+    expect(createStructurePlan(vector, { blockClass: 'card' }).nodes[1]?.omission).toEqual({ reason: 'unsupported-branch', detail: 'mask' });
+    vector.nodes.child!.branch = { status: 'truncated', reason: 'string-limit', omittedChildren: 0 };
+    vector.diagnostics[0]!.code = 'TREE_TRUNCATED';
+    expect(createStructurePlan(vector, { blockClass: 'card' }).nodes[1]?.omission).toEqual({ reason: 'string-limit' });
+  });
+  it('explains descendant exclusions using the original excluded ancestor', () => {
+    const tree = minimalTree(); tree.includeHidden = true; tree.nodes.child!.visible = false; tree.nodes.child!.childIds = ['nested'];
+    tree.nodes.nested = treeNode('nested', 'child', ['deep']); tree.nodes.deep = treeNode('deep', 'nested'); tree.sourceOrder.push('nested', 'deep');
+    const plan = createStructurePlan(tree, { blockClass: 'card' });
+    expect(plan.excludedIds).toEqual(['child', 'nested', 'deep']);
+    expect(plan.diagnostics.find(d => d.nodeId === 'deep')).toMatchObject({ code: 'ANCESTOR_EXCLUDED', sourceName: 'deep', omission: { reason: 'ancestor-excluded', ancestorId: 'child' } });
+  });
   it('does not infer positions/absolute layout and is deterministic without mutating input', () => {
     const data = textTree(), before = JSON.stringify(data), options = { blockClass: 'card', elements: { child: 'text' } };
     const first = createStructurePlan(data, options);

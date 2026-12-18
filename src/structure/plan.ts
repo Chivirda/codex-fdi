@@ -1,4 +1,4 @@
-import { HTML_TAGS, validBlockClass, validElementName, type ExportOptions, type HTMLTag, type StructurePlan } from '../shared/export';
+import { HTML_TAGS, validBlockClass, validElementName, type ExportOptions, type HTMLTag, type StructurePlan, type SourceOmission } from '../shared/export';
 import { parseTreeSnapshot, type TreeSnapshot } from '../shared/tree';
 const containers = new Set(['FRAME', 'GROUP', 'COMPONENT', 'INSTANCE', 'COMPONENT_SET', 'SECTION']);
 const phrasing = new Set<HTMLTag>(['span', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'button']);
@@ -12,17 +12,28 @@ export function createStructurePlan(snapshot: TreeSnapshot, options: ExportOptio
   const plan: StructurePlan = { identity: { requestId: snapshot.requestId, rootId: snapshot.rootId,
     revision: snapshot.revision, documentSessionId: snapshot.documentSessionId }, blockClass: typeof options.blockClass === 'string' ? options.blockClass.trim() : '', rootId: snapshot.rootId,
     nodes: [], excludedIds: [], diagnostics: [], blocked: false };
-  const warn = (id: string, code: string, message: string) => plan.diagnostics.push({ nodeId: id, code, message });
+  let sourceValidated = false;
+  const warn = (id: string, code: string, message: string, omission?: SourceOmission) => {
+    const source = sourceValidated ? snapshot.nodes[id]?.inspector : undefined;
+    plan.diagnostics.push({ nodeId: id, code, message,
+      ...(source ? { sourceName: source.name, sourceType: source.type } : {}), ...(omission ? { omission } : {}) });
+  };
   const block = (id: string, message: string) => { plan.blocked = true; warn(id, 'INVALID_EXPORT', message); };
   if (!parseTreeSnapshot(snapshot)) { block(snapshot.rootId, 'Snapshot is invalid. Inspect subtree again.'); return plan; }
+  sourceValidated = true;
   if (!validBlockClass(plan.blockClass)) { block(snapshot.rootId, 'Enter one CSS block class without a dot (letters, digits, underscore or hyphen; start with a letter or underscore).'); return plan; }
   for (const choices of [options.tags, options.elements]) if (choices) for (const id of Object.keys(choices)) {
     if (!own(snapshot.nodes, id)) block(id, 'A choice refers to a node outside this snapshot.');
   }
-  const byId = new Map<string, typeof plan.nodes[number]>(), excluded = new Set<string>(), used = new Set([plan.blockClass]);
+  const byId = new Map<string, typeof plan.nodes[number]>(), excluded = new Map<string, string>(), used = new Set([plan.blockClass]);
   for (const id of snapshot.sourceOrder) {
     const node = snapshot.nodes[id]!;
-    if (node.parentId && excluded.has(node.parentId)) { excluded.add(id); plan.excludedIds.push(id); continue; }
+    if (node.parentId && excluded.has(node.parentId)) {
+      const ancestorId = excluded.get(node.parentId)!;
+      excluded.set(id, ancestorId); plan.excludedIds.push(id);
+      warn(id, 'ANCESTOR_EXCLUDED', `Descendant omitted because ancestor ${ancestorId} is excluded.`, { reason: 'ancestor-excluded', ancestorId });
+      continue;
+    }
     const data = node.inspector, parent = node.parentId ? byId.get(node.parentId) : undefined;
     const elementOverride = options.elements && own(options.elements, id) ? options.elements[id] : undefined;
     if (elementOverride !== undefined && !validElementName(elementOverride)) block(id, 'BEM element names use letters/digits and single hyphens, up to 48 characters.');
@@ -44,8 +55,16 @@ export function createStructurePlan(snapshot: TreeSnapshot, options: ExportOptio
     const item: typeof plan.nodes[number] = { id, parentId: node.parentId, childIds: [], tag, className };
     const unsupported = !data || !containers.has(data.type) && !['TEXT', 'RECTANGLE'].includes(data.type) || node.branch.status === 'unsupported';
     if (node.visible === false || unsupported || node.branch.status === 'omitted') {
-      item.placeholder = node.visible === false ? 'Hidden branch omitted' : 'Unsupported or unavailable source omitted';
-      excluded.add(id); plan.excludedIds.push(id); warn(id, 'SOURCE_EXCLUDED', item.placeholder);
+      let omission: SourceOmission;
+      if (node.visible === false) { omission = { reason: 'hidden' }; item.placeholder = 'Hidden branch omitted by export policy.'; }
+      else if (node.branch.status === 'truncated') { omission = { reason: node.branch.reason }; item.placeholder = `Source properties were not captured (${node.branch.reason}).`; }
+      else if (node.branch.status === 'unsupported') { omission = { reason: node.branch.reason === 'unsupported-node-type' ? 'unsupported-type' : 'unsupported-branch', detail: node.branch.reason }; item.placeholder = node.branch.reason === 'mask' ? 'Mask composition is not exported.'
+        : node.branch.reason === 'unsupported-node-type' ? (data ? `Source node type ${data.type} is not supported by HTML export.` : 'Source node type is unsupported; type metadata is unavailable.')
+        : `Source branch is unsupported (${node.branch.reason}).`; }
+      else if (node.branch.status === 'omitted' || !data) { omission = { reason: 'unavailable' }; item.placeholder = 'Source properties or descendants could not be captured.'; }
+      else { omission = { reason: 'unsupported-type' }; item.placeholder = `Source node type ${data.type} is not supported by HTML export.`; }
+      item.omission = omission;
+      excluded.set(id, id); plan.excludedIds.push(id); warn(id, 'SOURCE_EXCLUDED', item.placeholder, omission);
     } else if (data.type === 'TEXT') {
       if (node.childIds.length || typeof data.characters !== 'string') block(id, 'Text content is unavailable or contains unsupported children.');
       else if (/[\u0000\ud800-\udfff]/u.test(data.characters.replace(/[\ud800-\udbff][\udc00-\udfff]/g, ''))) block(id, 'Text contains invalid Unicode that HTML cannot preserve.');

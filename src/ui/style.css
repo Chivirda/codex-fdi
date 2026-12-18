@@ -133,3 +133,5 @@ footer { position: relative; flex: none; min-height: 36px; display: flex; flex-d
 .tree-export-actions button { padding: 6px 8px; }
 .tree-export-html, .tree-export-css { max-height: 260px; overflow: auto; }
 .tree-export-field input[aria-invalid="true"] { border-color: var(--figma-color-border-danger, #d34a4a); }
+.tree-export-diagnostic { margin: 6px 0; }
+.tree-export-reveal, .tree-export-more { padding: 3px 6px; margin: 3px 0 3px 6px; font-size: 11px; }

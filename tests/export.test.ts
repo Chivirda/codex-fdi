@@ -27,13 +27,13 @@ describe('bounded HTML/CSS draft serialization', () => {
     const tree = textTree(); tree.nodes.root!.branch = { status: 'truncated', reason: 'node-limit', omittedChildren: 5 }; tree.completeness = 'partial';
     tree.diagnostics = [{ code: 'TREE_TRUNCATED', severity: 'warning', nodeId: 'root', revision: 2, message: '5 children omitted' }];
     const result = generateDraft(tree, { blockClass: 'card' });
-    expect(result.html).toContain('Branch truncated: omitted content is not generated.'); expect(result.plan.diagnostics.some(d => d.code === 'PARTIAL_BRANCH')).toBe(true);
+    expect(result.html).toContain('Branch truncated: name="root"; type="FRAME"; node="root"; reason="node-limit"; omittedChildren=5.'); expect(result.plan.diagnostics.some(d => d.code === 'PARTIAL_BRANCH')).toBe(true);
   });
   it('omits hidden descendants even when they were included for inspection', () => {
     const tree = textTree(); tree.includeHidden = true; tree.nodes.child!.visible = false;
     const result = generateDraft(tree, { blockClass: 'card' });
     expect(result.plan.excludedIds).toEqual(['child']); expect(result.html).not.toContain('Hello'); expect(result.css).not.toContain('.card__text');
-    expect(result.html).toContain('Source omitted: see export diagnostics.');
+    expect(result.html).toContain('Source omitted: name="Text"; type="TEXT"; node="child"; reason="hidden".');
   });
   it('blocks invalid snapshot, semantic decisions and unrepresentable Unicode', () => {
     const tree = textTree(); tree.nodes.root!.childIds.push('unknown');
@@ -42,9 +42,34 @@ describe('bounded HTML/CSS draft serialization', () => {
     for (const content of ['\u0000', '\ud800']) expect(generateDraft(textTree(content), { blockClass: 'card' }).status).toBe('blocked');
   });
   it('does not include source names/IDs inside executable comments and emits no asset URLs', () => {
-    const tree = textTree(); tree.nodes.child!.inspector!.name = '--><img src=https://evil.test>'; tree.nodes.child!.inspector!.type = 'VECTOR';
+    const tree = textTree(); tree.nodes.child!.inspector!.name = '--><img src=https://evil.test>'; tree.nodes.child!.inspector!.type = 'VECTOR'; delete tree.nodes.child!.inspector!.characters;
     const result = generateDraft(tree, { blockClass: 'card' });
-    expect(result.html).not.toContain('evil.test'); expect(result.html).not.toContain('<img'); expect(result.css).not.toContain('url(');
+    expect(result.status).toBe('draft'); expect(result.html).not.toContain('<img');
+    for (const comment of result.html.matchAll(/<!--([\s\S]*?)-->/g)) { expect(comment[1]).not.toMatch(/--|[<>]/); } expect(result.css).not.toContain('url(');
+  });
+  it.each(['Arrow-right', '---!><script>alert(1)</script><!--', 'Иконка "Далее"\n-->', 'x--!>y'])('safely identifies omitted source in comments: %s', name => {
+    const tree = minimalTree(); tree.nodes.child!.inspector!.name = name; tree.nodes.child!.inspector!.type = 'VECTOR';
+    const result = generateDraft(tree, { blockClass: 'card' });
+    expect(result.status).toBe('draft'); expect(result.html).toContain('type="VECTOR"; node="child"; reason="unsupported-type"');
+    const comments = [...result.html.matchAll(/<!--([\s\S]*?)-->/g)]; expect(comments).toHaveLength(2);
+    for (const comment of comments) expect(comment[1]).not.toMatch(/--|[<>]/);
+    expect(result.plan.diagnostics.find(d => d.code === 'SOURCE_EXCLUDED')?.sourceName).toBe(name);
+  });
+  it('encodes hostile source IDs and type strings without comment breakout', () => {
+    const tree = minimalTree(), id = 'x--><script>'; const child = tree.nodes.child!;
+    delete tree.nodes.child; child.id = id; child.inspector!.id = id; child.inspector!.type = 'TYPE--!><script>';
+    tree.nodes[id] = child; tree.nodes.root!.childIds = [id]; tree.sourceOrder = ['root', id];
+    const result = generateDraft(tree, { blockClass: 'card' }); expect(result.status).toBe('draft');
+    for (const comment of result.html.matchAll(/<!--([\s\S]*?)-->/g)) expect(comment[1]).not.toMatch(/--|[<>]/);
+    expect(result.html).not.toContain('<script>');
+    expect(result.plan.diagnostics.find(d => d.code === 'SOURCE_EXCLUDED')?.nodeId).toBe(id);
+  });
+  it('does not invent missing name/type for inaccessible nodes', () => {
+    const tree = minimalTree(); delete tree.nodes.child!.inspector;
+    tree.nodes.child!.branch = { status: 'omitted', reason: 'unavailable', omittedChildren: null }; tree.completeness = 'partial';
+    tree.diagnostics = [{ code: 'NODE_UNAVAILABLE', severity: 'warning', nodeId: 'child', revision: 2, message: 'Unavailable' }];
+    const result = generateDraft(tree, { blockClass: 'card' });
+    expect(result.status).toBe('draft'); expect(result.html).toContain('name=unavailable; type=unavailable; node="child"; reason="unavailable"');
   });
   it('bounds output after HTML escaping, without returning a silently truncated fragment', () => {
     const tree = minimalTree(); tree.nodes = { root: treeNode('root') }; tree.sourceOrder = ['root'];

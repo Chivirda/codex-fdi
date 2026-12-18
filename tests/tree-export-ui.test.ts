@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installTreeExport } from '../src/ui/tree-export';
-import { minimalTree } from './fixtures/tree/minimal';
+import { minimalTree, treeNode } from './fixtures/tree/minimal';
 class Element {
   className = ''; textContent = ''; value = ''; type = ''; disabled = false; title = ''; maxLength = 0; tabIndex = 0;
   style: Record<string, string> = {}; children: Element[] = []; attributes = new Map<string, string>();
@@ -54,6 +54,7 @@ describe('tree HTML/CSS export controls', () => {
     byClass('tree-block-class').input('card'); vi.advanceTimersByTime(120);
     byClass('tree-export-tag').input('button', 'change'); controller.selectNode('child'); byClass('tree-export-tag').input('h1', 'change');
     expect(byText('Copy HTML draft').disabled).toBe(true);
+    expect(byClass('tree-export-status').textContent).toContain('button cannot contain h1');
   });
   it('accepts only an explicit root-candidate name for the same selected root', () => {
     show(); expect(controller.useBlockClass('cookie-banner', 'other')).toBe(false);
@@ -75,6 +76,29 @@ describe('tree HTML/CSS export controls', () => {
     expect(fallback).toHaveBeenCalledWith('copy'); expect(byClass('tree-export-status').textContent).toContain('Copy unavailable');
     fallback.mockReturnValue(true); byText('Copy HTML draft').click(); await flush();
     expect(byClass('tree-export-status').textContent).toBe('HTML draft copied.');
+  });
+  it('shows source metadata and reveals the node only while the same draft is current', () => {
+    const reveal = vi.fn(); controller = installTreeExport(root as unknown as HTMLElement, reveal);
+    const tree = textTree(); tree.nodes.child!.inspector!.type = 'VECTOR'; delete tree.nodes.child!.inspector!.characters;
+    controller.setRoot('root'); controller.setSnapshot(tree);
+    const li = byClass('tree-export-diagnostic');
+    expect(li.children[0]!.textContent).toContain('Text · VECTOR · child');
+    expect(li.children[0]!.textContent).toContain('SOURCE_EXCLUDED');
+    const action = li.children[1]!; expect(action.attributes.get('aria-label')).toBe('Show Text in tree'); action.click();
+    expect(reveal).toHaveBeenLastCalledWith('child');
+    byClass('tree-block-class').input('updated'); action.click(); expect(reveal).toHaveBeenCalledTimes(1); // old warning while recompute pending
+    vi.advanceTimersByTime(120); const fresh = byClass('tree-export-diagnostic').children[1]!;
+    controller.setSnapshot(undefined); fresh.click(); expect(reveal).toHaveBeenCalledTimes(1);
+  });
+  it('prioritizes exclusions and makes diagnostics beyond the first 80 reachable', () => {
+    const reveal = vi.fn(); controller = installTreeExport(root as unknown as HTMLElement, reveal);
+    const tree = minimalTree(); tree.nodes = { root: treeNode('root') }; tree.sourceOrder = ['root'];
+    for (let i = 0; i < 120; i++) { const id = `n${i}`; tree.nodes[id] = treeNode(id, 'root'); tree.nodes.root!.childIds.push(id); tree.sourceOrder.push(id); }
+    tree.nodes.n119!.inspector!.type = 'VECTOR'; controller.setRoot('root'); controller.setSnapshot(tree);
+    let rows = descendants(root).filter(n => n.className === 'tree-export-diagnostic'); expect(rows).toHaveLength(80);
+    expect(rows[0]!.children[0]!.textContent).toContain('n119 · VECTOR');
+    byClass('tree-export-more').click(); rows = descendants(root).filter(n => n.className === 'tree-export-diagnostic'); expect(rows.length).toBeGreaterThan(80);
+    const last = rows[rows.length - 1]!.children[1]!; expect(last.focus).toHaveBeenCalled(); last.click(); expect(reveal).toHaveBeenCalled();
   });
   it('does not announce copied for a snapshot invalidated while clipboard was pending', async () => {
     show(); let finish: (() => void) | undefined; write.mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));

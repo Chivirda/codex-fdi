@@ -3,6 +3,15 @@ import type { ExportDraft, ExportOptions, StructurePlan } from '../shared/export
 import { createStructurePlan } from '../structure/plan';
 import { TREE_LIMITS, type TreeSnapshot } from '../shared/tree';
 export const escapeHTML = (value: string): string => value.replace(/[&<>"'\r]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '\r': '&#13;' })[char]!);
+/** Metadata inside comments is JSON-quoted; escape markup and every adjacent
+ * hyphen run so a source name can never close/nest an HTML comment. */
+const commentValue = (value: string): string => JSON.stringify(value)
+  .replace(/[<>&]/g, char => ({ '<': '\\u003c', '>': '\\u003e', '&': '\\u0026' })[char]!)
+  .replace(/-{2,}/g, run => '-' + '\\u002d'.repeat(run.length - 1));
+function sourceComment(snapshot: TreeSnapshot, id: string): string {
+  const source = snapshot.nodes[id]?.inspector;
+  return `name=${source ? commentValue(source.name) : 'unavailable'}; type=${source ? commentValue(source.type) : 'unavailable'}; node=${commentValue(id)}`;
+}
 /** Only text output. Never mount this markup or generated CSS into the plugin DOM. */
 function serializeHTML(plan: StructurePlan, snapshot: TreeSnapshot): string {
   const byId = new Map(plan.nodes.map(node => [node.id, node]));
@@ -11,16 +20,24 @@ function serializeHTML(plan: StructurePlan, snapshot: TreeSnapshot): string {
   while (pending.length) {
     const task = pending.pop()!;
     const pad = '  '.repeat(task.depth);
-    if (task.omitted) { lines.push(`${pad}<!-- Branch truncated: omitted content is not generated. -->`); continue; }
+    if (task.omitted) {
+      const branch = snapshot.nodes[task.id]?.branch;
+      if (branch?.status === 'truncated') lines.push(`${pad}<!-- Branch truncated: ${sourceComment(snapshot, task.id)}; reason=${commentValue(branch.reason)}; omittedChildren=${branch.omittedChildren === null ? 'unknown' : branch.omittedChildren}. -->`);
+      continue;
+    }
     const node = byId.get(task.id); if (!node) continue;
     if (task.close) { lines.push(`${pad}</${node.tag}>`); continue; }
-    if (node.placeholder) { lines.push(`${pad}<!-- Source omitted: see export diagnostics. -->`); continue; }
+    if (node.placeholder) {
+      const reason = node.omission?.reason ?? 'unavailable';
+      const detail = node.omission?.detail ? `; detail=${commentValue(node.omission.detail)}` : '';
+      lines.push(`${pad}<!-- Source omitted: ${sourceComment(snapshot, node.id)}; reason=${commentValue(reason)}${detail}. -->`); continue;
+    }
     const open = `<${node.tag} class="${escapeHTML(node.className)}"${node.tag === 'button' ? ' type="button"' : ''}>`;
     if (node.text !== undefined) { lines.push(`${pad}${open}${escapeHTML(node.text)}</${node.tag}>`); continue; }
     lines.push(`${pad}${open}`); pending.push({ ...task, close: true });
     if (snapshot.nodes[node.id]?.branch.status === 'truncated') {
-      // Constant text only: no untrusted source names/IDs inside HTML comments.
-      pending.push({ id: '', depth: task.depth + 1, close: false, omitted: true });
+      // All metadata is encoded by sourceComment/commentValue.
+      pending.push({ id: node.id, depth: task.depth + 1, close: false, omitted: true });
     }
     for (let i = node.childIds.length - 1; i >= 0; i--) pending.push({ id: node.childIds[i]!, depth: task.depth + 1, close: false });
   }

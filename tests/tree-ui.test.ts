@@ -171,6 +171,16 @@ describe('read-only Tree UI', () => {
     byClass('tree-diagnostic-link').click(); expect(focused).toBe(row('a1'));
     expect(row('a1').attributes.get('aria-selected')).toBe('true');
   });
+  it('reveals an omitted deep node from export diagnostics without changing Figma selection', () => {
+    startRequest(); started(); const tree = nestedTree();
+    tree.nodes.a1!.inspector!.type = 'VECTOR'; tree.nodes.a1!.branch = { status: 'unsupported', reason: 'unsupported-node-type', omittedChildren: null };
+    tree.completeness = 'partial'; tree.diagnostics = [{ code: 'NODE_UNSUPPORTED', severity: 'warning', nodeId: 'a1', revision: 1, message: 'Vector' }]; ready(tree);
+    expect(rows()).toHaveLength(3); const before = send.mock.calls.length;
+    const link = all().find(node => node.className === 'tree-export-reveal' && node.attributes.get('aria-label') === 'Show a1 in tree')!;
+    link.click(); expect(focused).toBe(row('a1')); expect(rows()).toHaveLength(4);
+    expect(row('a1').attributes.get('aria-selected')).toBe('true'); expect(send.mock.calls).toHaveLength(before);
+    controller.receive({ type: 'tree-stale', ...currentIdentity, reason: 'document' }); link.click(); expect(rows()).toHaveLength(0);
+  });
   it('uses DOM text for malicious names/Unicode content and shows existing generator CSS without mutating snapshot', () => {
     startRequest(); started(); const tree = minimalTree();
     tree.nodes.child!.inspector = { id: 'child', type: 'TEXT', name: '<img src=x onerror=evil()>'.repeat(20), characters: '  世界\n👋 <script>evil()</script>',

@@ -2,7 +2,7 @@ import { generateDraft } from '../export/serialize';
 import { HTML_TAGS, validBlockClass, validElementName, type HTMLTag, type ExportDraft } from '../shared/export';
 import type { TreeSnapshot } from '../shared/tree';
 
-export function installTreeExport(root: HTMLElement): {
+export function installTreeExport(root: HTMLElement, onRevealNode?: (nodeId: string) => void): {
   setRoot(id?: string): void; setSnapshot(snapshot?: TreeSnapshot): void; selectNode(id?: string): void;
   useBlockClass(className: string, rootId: string): boolean;
 } {
@@ -44,7 +44,42 @@ export function installTreeExport(root: HTMLElement): {
     tag.value = selectedId && tags[selectedId] || 'auto'; elementName.value = selectedId && elements[selectedId] || '';
     nodeName.textContent = node ? `Editing: ${node.inspector?.name || node.id}` : 'Select a captured tree node to choose its tag and element name.';
     const mapping = draft?.plan.nodes.find(item => item.id === selectedId);
-    mappedClass.textContent = mapping ? `${mapping.placeholder ? 'Excluded' : `<${mapping.tag}>`} · ${mapping.className}` : '';
+    const omitted = draft?.plan.diagnostics.find(d => d.nodeId === selectedId && d.omission);
+    mappedClass.textContent = mapping ? `${mapping.placeholder ? `Excluded (${mapping.omission?.reason ?? 'unknown'})` : `<${mapping.tag}>`} · ${mapping.className}`
+      : omitted ? `Excluded: ${omitted.message}` : '';
+  };
+  const paintWarnings = (shown = 80): HTMLElement | undefined => {
+    const expected = draft, captured = snapshot, epoch = version;
+    if (!expected || !captured) return;
+    const priority = new Set(['SOURCE_EXCLUDED', 'ANCESTOR_EXCLUDED', 'PARTIAL_BRANCH']);
+    const diagnostics = [...expected.plan.diagnostics.filter(d => priority.has(d.code)), ...expected.plan.diagnostics.filter(d => !priority.has(d.code))];
+    const isCurrent = (): boolean => draft === expected && snapshot === captured && version === epoch;
+    warningsList.replaceChildren();
+    let focusTarget: HTMLElement = warningsTitle;
+    for (const diagnostic of diagnostics.slice(0, shown)) {
+      const li = make('li', 'tree-export-diagnostic');
+      const source = captured.nodes[diagnostic.nodeId]?.inspector;
+      const name = diagnostic.sourceName ?? source?.name;
+      const type = diagnostic.sourceType ?? source?.type ?? 'Type unavailable';
+      li.append(make('span', '', `${name === undefined ? 'Name unavailable' : name || '(unnamed layer)'} · ${type} · ${diagnostic.nodeId} · ${diagnostic.code}: ${diagnostic.message}`));
+      const reveal = make('button', 'tree-export-reveal', 'Show in tree'); reveal.type = 'button';
+      reveal.disabled = !onRevealNode || !Object.prototype.hasOwnProperty.call(captured.nodes, diagnostic.nodeId);
+      reveal.setAttribute('aria-label', `Show ${name || diagnostic.nodeId} in tree`);
+      if (reveal.disabled) reveal.title = 'This node is not available in the current captured tree.';
+      reveal.addEventListener('click', () => { if (!reveal.disabled && isCurrent()) onRevealNode?.(diagnostic.nodeId); });
+      li.append(reveal); warningsList.append(li); if (!reveal.disabled) focusTarget = reveal;
+    }
+    if (diagnostics.length > shown) {
+      const li = make('li'); li.append(make('span', '', `${diagnostics.length - shown} more diagnostics. `));
+      const more = make('button', 'tree-export-more', 'Show more diagnostics'); more.type = 'button';
+      more.addEventListener('click', () => {
+        if (!isCurrent()) return;
+        // Restore focus after replacing the paging control, including the last page.
+        paintWarnings(shown + 80)?.focus();
+      });
+      li.append(more); warningsList.append(li); focusTarget = more;
+    }
+    return focusTarget;
   };
   const render = (): void => {
     clearTimeout(timer); timer = undefined; version++; draft = undefined;
@@ -55,11 +90,10 @@ export function installTreeExport(root: HTMLElement): {
     draft = generateDraft(snapshot, { blockClass: block.value, tags, elements });
     if (draft.status === 'blocked') warnings.open = true;
     html.textContent = draft.html; css.textContent = draft.css;
-    status.textContent = draft.status === 'blocked' ? `Export blocked: ${draft.plan.diagnostics[0]?.message ?? 'Review diagnostics.'}`
+    status.textContent = draft.status === 'blocked' ? `Export blocked: ${(draft.plan.diagnostics.find(d => d.code === 'INVALID_EXPORT' || d.code === 'EXPORT_LIMIT') ?? draft.plan.diagnostics[0])?.message ?? 'Review diagnostics.'}`
       : `Draft: ${draft.plan.nodes.filter(node => !node.placeholder).length} HTML nodes · ${draft.plan.excludedIds.length} excluded. Review semantics, layout and warnings.`;
     warningsTitle.textContent = `${draft.plan.diagnostics.length} draft warnings / exclusions`;
-    for (const diagnostic of draft.plan.diagnostics.slice(0, 80)) warningsList.append(make('li', '', `${diagnostic.nodeId} · ${diagnostic.code}: ${diagnostic.message}`));
-    if (draft.plan.diagnostics.length > 80) warningsList.append(make('li', '', `${draft.plan.diagnostics.length - 80} additional warnings; inspect the source nodes.`));
+    paintWarnings();
     editor(); buttons();
   };
   const schedule = (): void => {

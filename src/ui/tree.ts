@@ -35,7 +35,7 @@ export function installTreeInspector(root: HTMLElement, send: (message: UIMessag
     make('p', 'tree-help', 'Read-only snapshot of one selected subtree. Click a row to select it locally; click its arrow to expand. Arrow keys, Home and End navigate. Hidden or limited branches remain explicit placeholders. Single-node CSS describes one node. Structure export below generates a separate HTML/CSS draft.'));
   const exportHost = make('section', 'tree-export-host');
   root.replaceChildren(toolbar, rootLabel, status, progress, list, exportHost, selected, notices, info);
-  const exporter = installTreeExport(exportHost);
+  const exporter = installTreeExport(exportHost, id => { if (snapshot) revealNode(snapshot, id); });
 
   let selection: { id: string; name: string } | undefined;
   let nextRequestId = 0;
@@ -169,6 +169,12 @@ export function installTreeInspector(root: HTMLElement, send: (message: UIMessag
     list.replaceChildren(...elements); list.hidden = false;
     if (focusId) rows.get(activeId!)?.focus();
   };
+  const revealNode = (data: TreeSnapshot, id: string): void => {
+    if (!current(data) || !Object.prototype.hasOwnProperty.call(data.nodes, id)) return;
+    let parent = data.nodes[id]!.parentId;
+    while (parent) { expanded.add(parent); parent = data.nodes[parent]!.parentId; }
+    paintRows(); select(id, true);
+  };
   const showSnapshot = (data: TreeSnapshot): void => {
     snapshot = data; activeId = data.rootId; expanded = new Set([data.rootId]); metadata.clear();
     metadata.set(data.rootId, { depth: 0, position: 1, size: 1 });
@@ -183,10 +189,7 @@ export function installTreeInspector(root: HTMLElement, send: (message: UIMessag
     for (const diagnostic of data.diagnostics) {
       const li = make('li'); const link = make('button', 'tree-diagnostic-link', `${diagnostic.code} · ${diagnostic.nodeId}: ${diagnostic.message}`); link.type = 'button';
       link.addEventListener('click', () => {
-        if (!current(data)) return;
-        let parent = data.nodes[diagnostic.nodeId]!.parentId;
-        while (parent) { expanded.add(parent); parent = data.nodes[parent]!.parentId; }
-        paintRows(); select(diagnostic.nodeId, true);
+        revealNode(data, diagnostic.nodeId);
       });
       li.append(link); noticeList.append(li);
     }
