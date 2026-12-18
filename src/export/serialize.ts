@@ -28,20 +28,26 @@ function serializeHTML(plan: StructurePlan, snapshot: TreeSnapshot): string {
     const node = byId.get(task.id); if (!node) continue;
     if (task.close) { lines.push(`${pad}</${node.tag}>`); continue; }
     if (node.placeholder) {
+      if (node.omission?.reason === 'hidden') continue;
+      if (node.placeholderKind === 'asset') {
+        lines.push(`${pad}<!-- Asset: ${sourceComment(snapshot, node.id)}; class=${commentValue(node.className)}. -->`); continue;
+      }
       const reason = node.omission?.reason ?? 'unavailable';
       const detail = node.omission?.detail ? `; detail=${commentValue(node.omission.detail)}` : '';
       lines.push(`${pad}<!-- Source omitted: ${sourceComment(snapshot, node.id)}; reason=${commentValue(reason)}${detail}. -->`); continue;
     }
     const open = `<${node.tag} class="${escapeHTML(node.className)}"${node.tag === 'button' ? ' type="button"' : ''}>`;
-    if (node.text !== undefined) { lines.push(`${pad}${open}${escapeHTML(node.text)}</${node.tag}>`); continue; }
-    lines.push(`${pad}${open}`); pending.push({ ...task, close: true });
+    const imageFill = node.imageFill ? `<!-- Asset: ${sourceComment(snapshot, node.id)}; kind="image-fill"; class=${commentValue(node.className)}. -->` : '';
+    if (node.text !== undefined) { lines.push(`${pad}${open}${imageFill}${escapeHTML(node.text)}</${node.tag}>`); continue; }
+    lines.push(`${pad}${open}`);
+    if (imageFill) lines.push(`${pad}  ${imageFill}`); pending.push({ ...task, close: true });
     if (snapshot.nodes[node.id]?.branch.status === 'truncated') {
       // All metadata is encoded by sourceComment/commentValue.
       pending.push({ id: node.id, depth: task.depth + 1, close: false, omitted: true });
     }
     for (let i = node.childIds.length - 1; i >= 0; i--) pending.push({ id: node.childIds[i]!, depth: task.depth + 1, close: false });
   }
-  return lines.join('\n');
+  return lines.length > 1 ? lines.join('\n') : '';
 }
 export function generateDraft(snapshot: TreeSnapshot, options: ExportOptions): ExportDraft {
   const plan = createStructurePlan(snapshot, options);

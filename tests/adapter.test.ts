@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { normalizeNode } from '../src/adapter/normalize';
 
 const node = (properties: Record<string, unknown> = {}): SceneNode => ({
@@ -8,6 +8,18 @@ const node = (properties: Record<string, unknown> = {}): SceneNode => ({
 const solid = { type: 'SOLID', color: { r: 1, g: 0.5, b: 0 }, opacity: 0.5 };
 
 describe('Figma adapter', () => {
+  it('records visible IMAGE evidence without reading or serializing image content/hash/URLs', () => {
+    const forbidden = vi.fn(() => { throw new Error('Image content is private'); });
+    const image = Object.defineProperty({ type: 'IMAGE', visible: true }, 'imageHash', { get: forbidden });
+    const result = normalizeNode(node({ fills: [image] }));
+    expect(result.hasImageFill).toBe(true); expect(result.backgroundColor).toBeUndefined();
+    expect(forbidden).not.toHaveBeenCalled(); expect(JSON.stringify(result)).not.toContain('imageHash');
+  });
+  it('does not infer an image from hidden, mixed or non-image paints', () => {
+    for (const fills of [Symbol('mixed'), [{ type: 'IMAGE', visible: false }], [{ type: 'IMAGE', visible: Symbol('mixed') }], [solid]]) {
+      expect(normalizeNode(node({ fills })).hasImageFill).toBeUndefined();
+    }
+  });
   it('preserves original multiline, whitespace and Unicode text exactly', () => {
     const characters = '  Привет 👩🏽‍💻\n\t第二行 e\u0301  \n';
     expect(normalizeNode(node({ type: 'TEXT', characters })).characters).toBe(characters);

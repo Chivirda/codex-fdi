@@ -67,7 +67,7 @@ const spacing: Guard = v => shape({ status: one('unsupported'), message: text })
   || shape({ status: one('ready'), parentName: text, parentType: text, values: spacingValues, warnings: array(text) })(v);
 const inspector = shape({ id, name: text, type: id, warnings: array(text) }, {
   characters: text, width: nonnegative, height: nonnegative, opacity: unit, spacing,
-  backgroundColor: rgba, color: rgba, border: shape({ width: nonnegative, color: rgba }),
+  hasImageFill: one(true), backgroundColor: rgba, color: rgba, border: shape({ width: nonnegative, color: rgba }),
   borderRadius: v => nonnegative(v) || tuple(nonnegative, 4)(v),
   layout: shape({ direction: one('row', 'column') }, { alignItems: one('flex-start', 'center', 'flex-end', 'baseline'),
     justifyContent: one('flex-start', 'center', 'flex-end', 'space-between'), gap: nonnegative, padding: tuple(nonnegative, 4) }),

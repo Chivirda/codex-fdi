@@ -1,6 +1,8 @@
 import { HTML_TAGS, validBlockClass, validElementName, type ExportOptions, type HTMLTag, type StructurePlan, type SourceOmission } from '../shared/export';
 import { parseTreeSnapshot, type TreeSnapshot } from '../shared/tree';
 const containers = new Set(['FRAME', 'GROUP', 'COMPONENT', 'INSTANCE', 'COMPONENT_SET', 'SECTION']);
+// Graphic identity is evidence for a manual reference, not a chosen format/file.
+const graphicTypes = new Set(['VECTOR', 'BOOLEAN_OPERATION', 'ELLIPSE', 'LINE', 'POLYGON', 'STAR']);
 const phrasing = new Set<HTMLTag>(['span', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'button']);
 const inline = new Set<HTMLTag>(['span', 'button']);
 const own = (object: object, key: string) => Object.prototype.hasOwnProperty.call(object, key);
@@ -64,12 +66,19 @@ export function createStructurePlan(snapshot: TreeSnapshot, options: ExportOptio
       else if (node.branch.status === 'omitted' || !data) { omission = { reason: 'unavailable' }; item.placeholder = 'Source properties or descendants could not be captured.'; }
       else { omission = { reason: 'unsupported-type' }; item.placeholder = `Source node type ${data.type} is not supported by HTML export.`; }
       item.omission = omission;
-      excluded.set(id, id); plan.excludedIds.push(id); warn(id, 'SOURCE_EXCLUDED', item.placeholder, omission);
+      item.placeholderKind = data && graphicTypes.has(data.type) && omission.reason === 'unsupported-type' ? 'asset' : 'omitted';
+      if (item.placeholderKind === 'asset') item.placeholder = 'Graphic reference for manual implementation/export. No file or format is generated.';
+      excluded.set(id, id); plan.excludedIds.push(id);
+      warn(id, item.placeholderKind === 'asset' ? 'ASSET_REFERENCE' : 'SOURCE_EXCLUDED', item.placeholder, omission);
     } else if (data.type === 'TEXT') {
       if (node.childIds.length || typeof data.characters !== 'string') block(id, 'Text content is unavailable or contains unsupported children.');
       else if (/[\u0000\ud800-\udfff]/u.test(data.characters.replace(/[\ud800-\udbff][\udc00-\udfff]/g, ''))) block(id, 'Text contains invalid Unicode that HTML cannot preserve.');
       else item.text = data.characters;
     } else if (containers.has(data.type) && !data.layout) warn(id, 'LAYOUT_UNCONFIRMED', 'Manual layout uses natural HTML flow; source positions, overlap and responsive behavior are not inferred.');
+    if (!item.placeholder && data?.hasImageFill) {
+      item.imageFill = true;
+      warn(id, 'ASSET_REFERENCE', 'Visible image fill needs manual implementation/export. No file format, image URL or CSS background positioning is inferred.');
+    }
     if (node.branch.status === 'truncated') warn(id, 'PARTIAL_BRANCH', `Branch/properties truncated (${node.branch.reason}); missing content is not generated.`);
     if (data?.warnings.length) warn(id, 'SOURCE_WARNINGS', data.warnings.join(' '));
     const local = node.geometry?.parentLocalTransform;

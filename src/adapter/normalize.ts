@@ -36,7 +36,9 @@ export function normalizeNode(node: SceneNode): InspectorNode {
     warn(`${label}: invalid color was omitted.`);
     return undefined;
   };
-  const fill = paintColor(source.fills, node.type === 'TEXT' ? 'Text color' : 'Background');
+  const fills = source.fills;
+  if (Array.isArray(fills) && fills.some(value => { const paint = fields(value); return paint.type === 'IMAGE' && (paint.visible === undefined || paint.visible === true); })) result.hasImageFill = true;
+  const fill = paintColor(fills, node.type === 'TEXT' ? 'Text color' : 'Background');
   if (fill) {
     if (node.type === 'TEXT') result.color = fill;
     else result.backgroundColor = fill;

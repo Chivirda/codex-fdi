@@ -181,6 +181,17 @@ describe('read-only Tree UI', () => {
     expect(row('a1').attributes.get('aria-selected')).toBe('true'); expect(send.mock.calls).toHaveLength(before);
     controller.receive({ type: 'tree-stale', ...currentIdentity, reason: 'document' }); link.click(); expect(rows()).toHaveLength(0);
   });
+  it('shows original graphic dimensions and captured origin axes without AABB or CSS offset guesses', () => {
+    startRequest(); started(); const tree = minimalTree();
+    tree.nodes.root!.geometry = { absoluteTransform: [[1, 0, 100], [0, 1, 200]] };
+    tree.nodes.child!.inspector!.type = 'VECTOR'; tree.nodes.child!.inspector!.width = 24; tree.nodes.child!.inspector!.height = 16;
+    tree.nodes.child!.geometry = { absoluteTransform: [[0, -1, 88], [1, 0, 234]], parentLocalTransform: [[0, -1, -12], [1, 0, 34]] };
+    ready(tree); expect(byText('Origin X (page)')).toBeDefined(); expect(byText('100 px')).toBeDefined();
+    row('child').click(); expect(byText('Width')).toBeDefined(); expect(byText('24 px')).toBeDefined(); expect(byText('16 px')).toBeDefined();
+    expect(byText('Origin X (parent)')).toBeDefined(); expect(byText('-12 px')).toBeDefined(); expect(byText('34 px')).toBeDefined();
+    expect(all().some(node => node.textContent.includes('not AABB minimum'))).toBe(true);
+    expect(all().some(node => node.textContent === 'Origin X (page)')).toBe(false);
+  });
   it('uses DOM text for malicious names/Unicode content and shows existing generator CSS without mutating snapshot', () => {
     startRequest(); started(); const tree = minimalTree();
     tree.nodes.child!.inspector = { id: 'child', type: 'TEXT', name: '<img src=x onerror=evil()>'.repeat(20), characters: '  世界\n👋 <script>evil()</script>',

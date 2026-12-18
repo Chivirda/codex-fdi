@@ -8,7 +8,7 @@ export interface SourceOmission { reason: OmissionReason; detail?: string; ances
 export interface ExportDiagnostic { code: string; nodeId: string; message: string;
   sourceName?: string; sourceType?: string; omission?: SourceOmission }
 export interface StructureNode { id: string; parentId: string | null; childIds: string[]; tag: HTMLTag; className: string;
-  text?: string; placeholder?: string; omission?: SourceOmission }
+  text?: string; imageFill?: true; placeholder?: string; placeholderKind?: 'asset' | 'omitted'; omission?: SourceOmission }
 export interface StructurePlan { identity: TreeIdentity; blockClass: string; rootId: string; nodes: StructureNode[];
   excludedIds: string[]; diagnostics: ExportDiagnostic[]; blocked: boolean }
 export interface ExportDraft { status: 'draft' | 'blocked'; html: string; css: string; plan: StructurePlan }

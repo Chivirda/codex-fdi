@@ -83,7 +83,7 @@ describe('tree HTML/CSS export controls', () => {
     controller.setRoot('root'); controller.setSnapshot(tree);
     const li = byClass('tree-export-diagnostic');
     expect(li.children[0]!.textContent).toContain('Text · VECTOR · child');
-    expect(li.children[0]!.textContent).toContain('SOURCE_EXCLUDED');
+    expect(li.children[0]!.textContent).toContain('ASSET_REFERENCE');
     const action = li.children[1]!; expect(action.attributes.get('aria-label')).toBe('Show Text in tree'); action.click();
     expect(reveal).toHaveBeenLastCalledWith('child');
     byClass('tree-block-class').input('updated'); action.click(); expect(reveal).toHaveBeenCalledTimes(1); // old warning while recompute pending
@@ -99,6 +99,23 @@ describe('tree HTML/CSS export controls', () => {
     expect(rows[0]!.children[0]!.textContent).toContain('n119 · VECTOR');
     byClass('tree-export-more').click(); rows = descendants(root).filter(n => n.className === 'tree-export-diagnostic'); expect(rows.length).toBeGreaterThan(80);
     const last = rows[rows.length - 1]!.children[1]!; expect(last.focus).toHaveBeenCalled(); last.click(); expect(reveal).toHaveBeenCalled();
+  });
+  it('copies Asset markers but no hidden comments, and keeps hidden diagnostics navigable', async () => {
+    const reveal = vi.fn(); controller = installTreeExport(root as unknown as HTMLElement, reveal);
+    const tree = textTree(); tree.nodes.child!.inspector!.type = 'VECTOR'; delete tree.nodes.child!.inspector!.characters;
+    controller.setRoot('root'); controller.setSnapshot(tree); controller.selectNode('child');
+    expect(byClass('tree-export-mapping').textContent).toContain('Asset marker (manual export)');
+    expect(byClass('tree-export-status').textContent).toContain('1 asset markers · 0 other exclusions');
+    byText('Copy HTML draft').click(); await flush(); expect(write).toHaveBeenLastCalledWith(expect.stringContaining('<!-- Asset:'));
+    tree.includeHidden = true; tree.nodes.child!.visible = false; controller.setSnapshot(tree);
+    expect(byClass('tree-export-html').textContent).not.toContain('node="child"');
+    expect(byClass('tree-export-status').textContent).toContain('0 asset markers · 1 other exclusions');
+    const warning = byClass('tree-export-diagnostic'); warning.children[1]!.click(); expect(reveal).toHaveBeenLastCalledWith('child');
+  });
+  it('counts an image fill as a reference without counting its container as excluded', () => {
+    const tree = textTree(); tree.nodes.root!.inspector!.hasImageFill = true; controller.setRoot('root'); controller.setSnapshot(tree);
+    expect(byClass('tree-export-status').textContent).toContain('1 asset markers · 0 other exclusions');
+    expect(byClass('tree-export-html').textContent).toContain('kind="image-fill"');
   });
   it('does not announce copied for a snapshot invalidated while clipboard was pending', async () => {
     show(); let finish: (() => void) | undefined; write.mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));

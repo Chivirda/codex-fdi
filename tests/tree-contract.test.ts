@@ -9,6 +9,14 @@ describe('Tree MVP A contract (no Figma or DOM)', () => {
     expect(JSON.stringify(input)).toBe(before);
     expect(parseTreeSnapshot(input)?.nodes.child?.inspector?.width).toBe(100);
   });
+  it('accepts a normalized image-fill evidence flag and rejects malformed values', () => {
+    const tree = minimalTree(); tree.nodes.child!.inspector!.hasImageFill = true;
+    expect(parseTreeSnapshot(tree)).toEqual(tree);
+    for (const flag of [false, 'true', 1]) {
+      (tree.nodes.child!.inspector as unknown as Record<string, unknown>).hasImageFill = flag;
+      expect(parseTreeSnapshot(tree)).toBeUndefined();
+    }
+  });
   it('distinguishes hidden unloaded branches from empty containers and locked nodes', () => {
     const input = minimalTree(), child = input.nodes.child!;
     child.visible = false; child.locked = true;

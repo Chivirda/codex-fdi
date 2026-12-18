@@ -42,7 +42,7 @@ describe('explicit HTML structure and BEM names', () => {
   });
   it('distinguishes hidden, masks, unsupported types and unrecorded properties', () => {
     const vector = minimalTree(); vector.nodes.child!.inspector!.type = 'VECTOR';
-    const v = createStructurePlan(vector, { blockClass: 'card' }).diagnostics.find(d => d.code === 'SOURCE_EXCLUDED')!;
+    const v = createStructurePlan(vector, { blockClass: 'card' }).diagnostics.find(d => d.code === 'ASSET_REFERENCE')!;
     expect(v).toMatchObject({ nodeId: 'child', sourceName: 'child', sourceType: 'VECTOR', omission: { reason: 'unsupported-type' } });
     vector.nodes.child!.branch = { status: 'unsupported', reason: 'mask', omittedChildren: 0 }; vector.completeness = 'partial';
     vector.diagnostics = [{ code: 'NODE_UNSUPPORTED', severity: 'warning', nodeId: 'child', revision: 2, message: 'Mask' }];
@@ -59,6 +59,18 @@ describe('explicit HTML structure and BEM names', () => {
     const plan = createStructurePlan(tree, { blockClass: 'card' });
     expect(plan.excludedIds).toEqual(['child', 'nested', 'deep']);
     expect(plan.diagnostics.find(d => d.nodeId === 'deep')).toMatchObject({ code: 'ANCESTOR_EXCLUDED', sourceName: 'deep', omission: { reason: 'ancestor-excluded', ancestorId: 'child' } });
+  });
+  it.each(['VECTOR', 'BOOLEAN_OPERATION', 'ELLIPSE', 'LINE', 'POLYGON', 'STAR'])('retains a manual graphic marker for %s without choosing a file format', type => {
+    const tree = minimalTree(); tree.nodes.child!.inspector!.type = type;
+    const plan = createStructurePlan(tree, { blockClass: 'card' });
+    expect(plan.nodes[1]?.placeholderKind).toBe('asset'); expect(plan.diagnostics.some(d => d.code === 'ASSET_REFERENCE')).toBe(true);
+  });
+  it('does not guess assets for unavailable data, masks or arbitrary unsupported types', () => {
+    const tree = minimalTree(); tree.nodes.child!.inspector!.type = 'UNSUPPORTED_CUSTOM';
+    expect(createStructurePlan(tree, { blockClass: 'card' }).nodes[1]?.placeholderKind).toBe('omitted');
+    tree.nodes.child!.inspector!.type = 'VECTOR'; tree.nodes.child!.branch = { status: 'unsupported', reason: 'mask', omittedChildren: null };
+    tree.completeness = 'partial'; tree.diagnostics = [{ code: 'NODE_UNSUPPORTED', severity: 'warning', nodeId: 'child', revision: 2, message: 'Mask' }];
+    expect(createStructurePlan(tree, { blockClass: 'card' }).nodes[1]?.placeholderKind).toBe('omitted');
   });
   it('does not infer positions/absolute layout and is deterministic without mutating input', () => {
     const data = textTree(), before = JSON.stringify(data), options = { blockClass: 'card', elements: { child: 'text' } };

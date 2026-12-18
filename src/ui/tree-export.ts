@@ -21,7 +21,7 @@ export function installTreeExport(root: HTMLElement, onRevealNode?: (nodeId: str
   const status = make('p', 'tree-export-status'); status.id = 'tree-export-status'; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
   block.setAttribute('aria-describedby', 'tree-export-status');
   elementName.setAttribute('aria-describedby', 'tree-export-status');
-  const note = make('p', 'tree-help', 'Draft only: tags are proposals; generated CSS uses current fixed sizes. Imported classes are names only, not confirmed style bindings. Unsupported content stays explicit.');
+  const note = make('p', 'tree-help', 'Draft only: tags are proposals; generated CSS uses current fixed sizes. Imported classes are names only, not confirmed style bindings. Graphics keep Asset markers for your manual export. Hidden layers stay in diagnostics only. Other unsupported content stays explicit.');
   const htmlCopy = make('button', '', 'Copy HTML draft'); htmlCopy.type = 'button';
   const cssCopy = make('button', '', 'Copy CSS draft'); cssCopy.type = 'button';
   const actions = make('div', 'tree-export-actions'); actions.append(htmlCopy, cssCopy);
@@ -45,13 +45,13 @@ export function installTreeExport(root: HTMLElement, onRevealNode?: (nodeId: str
     nodeName.textContent = node ? `Editing: ${node.inspector?.name || node.id}` : 'Select a captured tree node to choose its tag and element name.';
     const mapping = draft?.plan.nodes.find(item => item.id === selectedId);
     const omitted = draft?.plan.diagnostics.find(d => d.nodeId === selectedId && d.omission);
-    mappedClass.textContent = mapping ? `${mapping.placeholder ? `Excluded (${mapping.omission?.reason ?? 'unknown'})` : `<${mapping.tag}>`} · ${mapping.className}`
+    mappedClass.textContent = mapping ? `${mapping.placeholderKind === 'asset' ? 'Asset marker (manual export)' : mapping.placeholder ? `Excluded (${mapping.omission?.reason ?? 'unknown'})` : `<${mapping.tag}>`} · ${mapping.className}${mapping.imageFill ? ' · image-fill reference' : ''}`
       : omitted ? `Excluded: ${omitted.message}` : '';
   };
   const paintWarnings = (shown = 80): HTMLElement | undefined => {
     const expected = draft, captured = snapshot, epoch = version;
     if (!expected || !captured) return;
-    const priority = new Set(['SOURCE_EXCLUDED', 'ANCESTOR_EXCLUDED', 'PARTIAL_BRANCH']);
+    const priority = new Set(['ASSET_REFERENCE', 'SOURCE_EXCLUDED', 'ANCESTOR_EXCLUDED', 'PARTIAL_BRANCH']);
     const diagnostics = [...expected.plan.diagnostics.filter(d => priority.has(d.code)), ...expected.plan.diagnostics.filter(d => !priority.has(d.code))];
     const isCurrent = (): boolean => draft === expected && snapshot === captured && version === epoch;
     warningsList.replaceChildren();
@@ -90,8 +90,10 @@ export function installTreeExport(root: HTMLElement, onRevealNode?: (nodeId: str
     draft = generateDraft(snapshot, { blockClass: block.value, tags, elements });
     if (draft.status === 'blocked') warnings.open = true;
     html.textContent = draft.html; css.textContent = draft.css;
+    const graphicNodes = draft.plan.nodes.filter(node => node.placeholderKind === 'asset').length;
+    const assets = graphicNodes + draft.plan.nodes.filter(node => node.imageFill).length;
     status.textContent = draft.status === 'blocked' ? `Export blocked: ${(draft.plan.diagnostics.find(d => d.code === 'INVALID_EXPORT' || d.code === 'EXPORT_LIMIT') ?? draft.plan.diagnostics[0])?.message ?? 'Review diagnostics.'}`
-      : `Draft: ${draft.plan.nodes.filter(node => !node.placeholder).length} HTML nodes · ${draft.plan.excludedIds.length} excluded. Review semantics, layout and warnings.`;
+      : `Draft: ${draft.plan.nodes.filter(node => !node.placeholder).length} HTML nodes · ${assets} asset markers · ${draft.plan.excludedIds.length - graphicNodes} other exclusions. Review semantics, layout and warnings.`;
     warningsTitle.textContent = `${draft.plan.diagnostics.length} draft warnings / exclusions`;
     paintWarnings();
     editor(); buttons();

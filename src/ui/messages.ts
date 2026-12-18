@@ -24,6 +24,7 @@ export function parseSectionMessage(data: unknown): SectionState | undefined {
 function node(value: unknown): value is InspectorNode {
   if (!object(value) || !text(value.id) || !text(value.name) || !text(value.type) || !Array.isArray(value.warnings) || !value.warnings.every(text)) return false;
   if (!['width', 'height', 'opacity'].every(key => optional(value[key], finite))) return false;
+  if (!optional(value.hasImageFill, item => item === true)) return false;
   if (!optional(value.characters, text)) return false;
   if (!['backgroundColor', 'color'].every(key => optional(value[key], color))) return false;
   if (!optional(value.borderRadius, item => finite(item) || tuple(item))) return false;

@@ -33,7 +33,8 @@ describe('bounded HTML/CSS draft serialization', () => {
     const tree = textTree(); tree.includeHidden = true; tree.nodes.child!.visible = false;
     const result = generateDraft(tree, { blockClass: 'card' });
     expect(result.plan.excludedIds).toEqual(['child']); expect(result.html).not.toContain('Hello'); expect(result.css).not.toContain('.card__text');
-    expect(result.html).toContain('Source omitted: name="Text"; type="TEXT"; node="child"; reason="hidden".');
+    expect(result.html).not.toContain('Source omitted'); expect(result.html).not.toContain('node="child"');
+    expect(result.plan.diagnostics.some(d => d.omission?.reason === 'hidden')).toBe(true);
   });
   it('blocks invalid snapshot, semantic decisions and unrepresentable Unicode', () => {
     const tree = textTree(); tree.nodes.root!.childIds.push('unknown');
@@ -47,13 +48,13 @@ describe('bounded HTML/CSS draft serialization', () => {
     expect(result.status).toBe('draft'); expect(result.html).not.toContain('<img');
     for (const comment of result.html.matchAll(/<!--([\s\S]*?)-->/g)) { expect(comment[1]).not.toMatch(/--|[<>]/); } expect(result.css).not.toContain('url(');
   });
-  it.each(['Arrow-right', '---!><script>alert(1)</script><!--', 'Иконка "Далее"\n-->', 'x--!>y'])('safely identifies omitted source in comments: %s', name => {
+  it.each(['Arrow-right', '---!><script>alert(1)</script><!--', 'Иконка "Далее"\n-->', 'x--!>y'])('safely identifies manual graphic references in comments: %s', name => {
     const tree = minimalTree(); tree.nodes.child!.inspector!.name = name; tree.nodes.child!.inspector!.type = 'VECTOR';
     const result = generateDraft(tree, { blockClass: 'card' });
-    expect(result.status).toBe('draft'); expect(result.html).toContain('type="VECTOR"; node="child"; reason="unsupported-type"');
+    expect(result.status).toBe('draft'); expect(result.html).toContain('Asset: name='); expect(result.html).toContain('type="VECTOR"; node="child"; class=');
     const comments = [...result.html.matchAll(/<!--([\s\S]*?)-->/g)]; expect(comments).toHaveLength(2);
     for (const comment of comments) expect(comment[1]).not.toMatch(/--|[<>]/);
-    expect(result.plan.diagnostics.find(d => d.code === 'SOURCE_EXCLUDED')?.sourceName).toBe(name);
+    expect(result.plan.diagnostics.find(d => d.code === 'ASSET_REFERENCE')?.sourceName).toBe(name);
   });
   it('encodes hostile source IDs and type strings without comment breakout', () => {
     const tree = minimalTree(), id = 'x--><script>'; const child = tree.nodes.child!;
@@ -70,6 +71,40 @@ describe('bounded HTML/CSS draft serialization', () => {
     tree.diagnostics = [{ code: 'NODE_UNAVAILABLE', severity: 'warning', nodeId: 'child', revision: 2, message: 'Unavailable' }];
     const result = generateDraft(tree, { blockClass: 'card' });
     expect(result.status).toBe('draft'); expect(result.html).toContain('name=unavailable; type=unavailable; node="child"; reason="unavailable"');
+  });
+  it('emits three manual asset references and keeps three hidden nodes in diagnostics only', () => {
+    const tree = minimalTree(); tree.nodes = { root: treeNode('root') }; tree.sourceOrder = ['root']; tree.completeness = 'partial';
+    for (let i = 0; i < 3; i++) {
+      const graphic = `icon${i}`, hidden = `hidden${i}`;
+      tree.nodes[graphic] = treeNode(graphic, 'root'); tree.nodes[graphic]!.inspector!.type = 'VECTOR';
+      tree.nodes[hidden] = treeNode(hidden, 'root'); tree.nodes[hidden]!.visible = false; delete tree.nodes[hidden]!.inspector;
+      tree.nodes[hidden]!.branch = { status: 'omitted', reason: 'hidden', omittedChildren: null };
+      tree.diagnostics.push({ code: 'HIDDEN_BRANCH_UNREAD', severity: 'info', nodeId: hidden, revision: 2, message: 'Hidden' });
+      tree.nodes.root!.childIds.push(graphic, hidden); tree.sourceOrder.push(graphic, hidden);
+    }
+    const result = generateDraft(tree, { blockClass: 'header' });
+    expect(result.status).toBe('draft'); expect([...result.html.matchAll(/<!-- Asset:/g)]).toHaveLength(3);
+    expect(result.html).not.toContain('hidden'); expect(result.html).not.toContain('Source omitted');
+    expect(result.html).not.toMatch(/<(?:img|svg)\b|src=|href=/); for (let i = 0; i < 3; i++) expect(result.css).not.toContain(`.header__icon${i}`);
+    expect(result.plan.excludedIds).toHaveLength(6); expect(result.plan.diagnostics.filter(d => d.omission?.reason === 'hidden')).toHaveLength(3);
+  });
+  it('returns no copyable markup for an entirely hidden root', () => {
+    const tree = textTree(); tree.includeHidden = true; tree.nodes.root!.visible = false;
+    const result = generateDraft(tree, { blockClass: 'card' });
+    expect(result).toMatchObject({ status: 'draft', html: '', css: '' }); expect(result.plan.excludedIds).toEqual(['root', 'child']);
+  });
+  it('keeps an image-fill reference inside its container without losing overlay children', () => {
+    const tree = textTree(); tree.nodes.root!.inspector!.hasImageFill = true;
+    const result = generateDraft(tree, { blockClass: 'hero' });
+    expect(result.html).toContain('<div class="hero">\n  <!-- Asset: name="root"; type="FRAME"; node="root"; kind="image-fill"; class="hero". -->');
+    expect(result.html).toContain('<p class="hero__text">Hello</p>'); expect(result.html).not.toMatch(/<(?:img|svg)\b|src=|url\(/);
+    expect(result.css).toContain('.hero {'); expect(result.plan.excludedIds).toEqual([]);
+    expect(result.plan.diagnostics.some(d => d.code === 'ASSET_REFERENCE')).toBe(true);
+  });
+  it('preserves TEXT whitespace when an image fill is marked inside the text element', () => {
+    const tree = textTree('  Hi\n world '); tree.nodes.child!.inspector!.hasImageFill = true;
+    const result = generateDraft(tree, { blockClass: 'card' });
+    expect(result.html).toContain('kind="image-fill"; class="card__text". -->  Hi\n world </p>');
   });
   it('bounds output after HTML escaping, without returning a silently truncated fragment', () => {
     const tree = minimalTree(); tree.nodes = { root: treeNode('root') }; tree.sourceOrder = ['root'];

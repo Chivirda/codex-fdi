@@ -112,6 +112,12 @@ describe('UI host transport', () => {
     messageListener({ source: null, data: { pluginMessage: { type: 'tree-stale', ...identity, reason: 'document' } } });
     expect(descendants(treeRoot).filter(node => node.attributes.get('role') === 'treeitem')).toHaveLength(0);
   });
+  it('validates image-fill evidence in the inspector relay without changing generated CSS', () => {
+    const state = { ...ready, node: { ...ready.node, hasImageFill: true } };
+    expect(parseInspectorMessage(envelope(state))).toMatchObject({ status: 'ready', node: { hasImageFill: true } });
+    expect(parseInspectorMessage(envelope({ ...state, node: { ...state.node, hasImageFill: 'true' } }))).toBeUndefined();
+    receive(state); expect(elements.get('css-code')!.textContent).toBe(ready.css);
+  });
   it('ends loading on timeout and recovers through refresh and a host response', () => {
     vi.advanceTimersByTime(8000);
     expect(elements.get('state-title')?.textContent).toBe('Unable to inspect element');

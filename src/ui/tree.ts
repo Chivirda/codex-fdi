@@ -101,8 +101,19 @@ export function installTreeInspector(root: HTMLElement, send: (message: UIMessag
       ['Branch', branchText(node)]];
     if (data?.width !== undefined) fields.push(['Width', `${Number(data.width.toFixed(3))} px`]);
     if (data?.height !== undefined) fields.push(['Height', `${Number(data.height.toFixed(3))} px`]);
+    const local = node.geometry?.parentLocalTransform;
+    const origin = local ?? (node.parentId === null ? node.geometry?.absoluteTransform : undefined);
+    const axes = local ? 'parent' : 'page';
+    if (origin) {
+      fields.push([`Origin X (${axes})`, `${Number(origin[0][2].toFixed(3))} px`], [`Origin Y (${axes})`, `${Number(origin[1][2].toFixed(3))} px`]);
+    }
+
     for (const [key, value] of fields) { const row = make('div', 'property'); row.append(make('dt', '', key), make('dd', '', value)); props.append(row); }
     selected.append(props);
+    if (origin) selected.append(make('p', 'tree-help', local
+      ? 'Origin is transformed local (0,0) in the immediate parent axes, not AABB minimum, margin or CSS offsets.'
+      : 'Page origin identifies the source layer location only; page offsets are not exported as CSS.'));
+    else if (node.parentId !== null) selected.append(make('p', 'tree-help', 'Parent-local origin is unavailable; no position is inferred.'));
     const warnings = [...(data?.warnings ?? []), ...(snapshot?.diagnostics.filter(d => d.nodeId === node.id).map(d => `${d.code}: ${d.message}`) ?? [])];
     if (warnings.length) { const ul = make('ul', 'tree-node-warnings'); for (const warning of warnings) ul.append(make('li', '', warning)); selected.append(ul); }
     if (!data) { selected.append(make('p', 'tree-help', 'Properties unavailable for this placeholder.')); return; }

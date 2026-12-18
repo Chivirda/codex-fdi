@@ -20,6 +20,8 @@ export interface InspectorNode {
     gap?: number;
     padding?: [number, number, number, number];
   };
+  /** Confirmed visible IMAGE paint; no image content, hash, URL or format inference. */
+  hasImageFill?: true;
   backgroundColor?: RGBA;
   color?: RGBA;
   border?: { width: number; color: RGBA };
